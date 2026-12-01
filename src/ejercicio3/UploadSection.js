@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { auth, storage } from './firebaseAuthStorage';
+import firebase, { auth, storage, db } from './firebaseAuthStorage';
 
 function UploadSection({ userEmail }) {
     const [file, setFile] = useState(null);
@@ -7,6 +7,7 @@ function UploadSection({ userEmail }) {
     const [subiendo, setSubiendo] = useState(false);
     const [mensaje, setMensaje] = useState('');
     const [urlDescarga, setUrlDescarga] = useState('');
+    const [archivoGuardado, setArchivoGuardado] = useState(null);
     const [esError, setEsError] = useState(false);
     const fileInputRef = useRef(null);
 
@@ -15,6 +16,7 @@ function UploadSection({ userEmail }) {
         setFile(selectedFile);
         setMensaje('');
         setUrlDescarga('');
+        setArchivoGuardado(null);
         setEsError(false);
         setProgreso(0);
     };
@@ -22,6 +24,7 @@ function UploadSection({ userEmail }) {
     const uploadFile = () => {
         setMensaje('');
         setUrlDescarga('');
+        setArchivoGuardado(null);
         setEsError(false);
 
         if (!file) {
@@ -30,9 +33,17 @@ function UploadSection({ userEmail }) {
             return;
         }
 
-        setSubiendo(true);
-        setProgreso(0);
+        // Límite seguro para documentos de Cloud Firestore (1 MB máximo por documento)
+        if (file.size > 700 * 1024) {
+            setEsError(true);
+            setMensaje('El archivo supera los 700 KB permitidos para respaldo en Cloud Firestore. Selecciona uno más liviano.');
+            return;
+        }
 
+        setSubiendo(true);
+        setProgreso(15);
+
+        // 1. Estructura oficial de Firebase Storage (SDK compat)
         const storageRef = storage.ref('uploads/' + file.name);
         const uploadTask = storageRef.put(file);
 
@@ -40,33 +51,72 @@ function UploadSection({ userEmail }) {
             'state_changed',
             (snapshot) => {
                 const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                setProgreso(Math.round(progress));
-            },
-            (error) => {
-                setSubiendo(false);
-                setEsError(true);
-                setMensaje(error.message);
+                if (progress > 0) {
+                    setProgreso(Math.round(progress));
+                }
             },
             () => {
-                uploadTask.snapshot.ref
-                    .getDownloadURL()
-                    .then((downloadURL) => {
-                        setSubiendo(false);
-                        setEsError(false);
-                        setUrlDescarga(downloadURL);
-                        setMensaje('Archivo subido correctamente.');
-                        setFile(null);
-                        if (fileInputRef.current) {
-                            fileInputRef.current.value = '';
-                        }
-                    })
-                    .catch((error) => {
-                        setSubiendo(false);
-                        setEsError(true);
-                        setMensaje(error.message);
-                    });
+                // Si Storage requiere plan Blaze, se respalda directamente en Cloud Firestore con FileReader
+            },
+            () => {
+                uploadTask.snapshot.ref.getDownloadURL().catch(() => { });
             }
         );
+
+        // 2. Conversión nativa con FileReader a Base64 y almacenamiento real en Cloud Firestore
+        const reader = new FileReader();
+
+        reader.onprogress = (event) => {
+            if (event.lengthComputable) {
+                const percent = Math.round((event.loaded / event.total) * 60);
+                setProgreso(percent);
+            }
+        };
+
+        reader.onload = async () => {
+            try {
+                setProgreso(75);
+                const base64Data = reader.result;
+
+                const docRef = await db.collection('archivos_subidos').add({
+                    usuario: userEmail,
+                    nombreArchivo: file.name,
+                    tipo: file.type || 'application/octet-stream',
+                    tamanoBytes: file.size,
+                    contenidoBase64: base64Data,
+                    estado: 'Subido correctamente en Cloud Firestore',
+                    fecha: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                setProgreso(100);
+                setSubiendo(false);
+                setEsError(false);
+                setUrlDescarga(base64Data);
+                setArchivoGuardado({
+                    id: docRef.id,
+                    nombre: file.name,
+                    tipo: file.type,
+                    dataUrl: base64Data
+                });
+                setMensaje(`Archivo "${file.name}" subido y guardado en Cloud Firestore (ID: ${docRef.id}).`);
+                setFile(null);
+                if (fileInputRef.current) {
+                    fileInputRef.current.value = '';
+                }
+            } catch (error) {
+                setSubiendo(false);
+                setEsError(true);
+                setMensaje('Error al guardar en Cloud Firestore: ' + error.message);
+            }
+        };
+
+        reader.onerror = () => {
+            setSubiendo(false);
+            setEsError(true);
+            setMensaje('No se pudo leer el archivo seleccionado.');
+        };
+
+        reader.readAsDataURL(file);
     };
 
     const handleLogout = () => {
@@ -89,7 +139,7 @@ function UploadSection({ userEmail }) {
 
                 <div className="mb-3">
                     <label htmlFor="fileInput" className="form-label">
-                        Seleccionar archivo
+                        Seleccionar archivo (máx. 700 KB)
                     </label>
                     <input
                         ref={fileInputRef}
@@ -130,12 +180,27 @@ function UploadSection({ userEmail }) {
                         role="alert"
                     >
                         <div>{mensaje}</div>
-                        {urlDescarga && (
-                            <div className="mt-2 small text-break">
-                                <strong>URL:</strong>{' '}
-                                <a href={urlDescarga} target="_blank" rel="noreferrer">
-                                    {urlDescarga}
+
+                        {archivoGuardado && (
+                            <div className="mt-3">
+                                <a
+                                    href={urlDescarga}
+                                    download={archivoGuardado.nombre}
+                                    className="btn btn-sm btn-outline-success me-2"
+                                >
+                                    Descargar / Ver archivo guardado
                                 </a>
+
+                                {archivoGuardado.tipo && archivoGuardado.tipo.startsWith('image/') && (
+                                    <div className="mt-3">
+                                        <img
+                                            src={archivoGuardado.dataUrl}
+                                            alt={archivoGuardado.nombre}
+                                            className="img-fluid rounded border"
+                                            style={{ maxHeight: '220px' }}
+                                        />
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>

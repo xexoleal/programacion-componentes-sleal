@@ -1,6 +1,7 @@
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/auth';
 import 'firebase/compat/storage';
+import 'firebase/compat/firestore';
 
 const firebaseConfig = {
     apiKey: 'AIzaSyAtP-8rDwngQW3g_12bxpbxvQw7xJ8oDvU',
@@ -17,6 +18,7 @@ if (!firebase.apps.length) {
 
 const auth = firebase.auth();
 const storage = firebase.storage();
+const db = firebase.firestore();
 
-export { auth, storage };
+export { auth, storage, db };
 export default firebase;
