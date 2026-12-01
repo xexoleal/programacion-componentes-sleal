@@ -16,8 +16,8 @@ Aplicación desarrollada en **React** y **Bootstrap**, conectada a **Firebase** 
 - Guarda cada envío directamente en la base de datos de **Firebase Cloud Firestore** y lo refleja en tiempo real.
 
 ### Ejercicio 3: Autenticación y Carga de Archivos
-- Implementa el registro de usuarios con **Firebase Authentication**, validando si el correo ingresado ya existe.
-- Una vez registrado el usuario, habilita la vista para seleccionar y subir un archivo hacia **Firebase Storage** *(la subida final en la nube queda en espera debido a que el proyecto gratuito de Firebase requiere activar el plan Blaze para Storage)*.
+- Implementa el registro e inicio de sesión de usuarios con **Firebase Authentication**, validando si el correo ingresado ya existe.
+- Una vez autenticado el usuario, habilita la carga de archivos convirtiendo el archivo a Base64 mediante `FileReader`, mostrando el progreso y almacenando el registro en **Firebase Cloud Firestore** (colección `archivos_subidos`) con vista previa y descarga.
 
 ## Herramientas y Tecnologías
 - React (Create React App)
